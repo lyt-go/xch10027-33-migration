@@ -1,6 +1,14 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type {
+  ActionResult,
+  AuditReportDetail,
+  AuditStatus,
+  AuditSubmission,
+  EntryRow,
+  OverviewResult,
+  PageResult,
+} from '@/data/types'
 
 export { moduleMeta }
 
@@ -101,6 +109,45 @@ export async function loadCrossChain(endpoint: string, param: string): Promise<a
 export async function loadEquipmentStatus(): Promise<any> {
   const response = await request('/api/analysis/equipment-status')
   if (!response.ok) throw new Error('设备状态读取失败')
+  return await response.json()
+}
+
+// ── 审定材料流程 ──────────────────────────────────────────────
+
+/** 迁移/材料/送审/回执总览 */
+export async function loadAuditStatus(): Promise<AuditStatus> {
+  const response = await request('/api/audit/status')
+  if (!response.ok) throw new Error('审定材料状态读取失败')
+  return await response.json()
+}
+
+/** 单份报告的审定材料详情：材料、送审、回执与出处去向 */
+export async function loadReportAudit(reportNo: string): Promise<AuditReportDetail> {
+  const response = await request(`/api/audit/reports/${encodeURIComponent(reportNo)}`)
+  if (!response.ok) throw new Error('报告审定材料读取失败')
+  return await response.json()
+}
+
+/** 旧工作台送出报告后继续一次送审并判定资格 */
+export async function continueSubmission(
+  ref: string,
+  materialId?: string,
+): Promise<{ ok: boolean; message: string; submission?: AuditSubmission }> {
+  const response = await request(
+    `/api/audit/submissions/${encodeURIComponent(ref)}/continue`,
+    { method: 'POST', body: JSON.stringify({ material_id: materialId ?? null }) },
+  )
+  return await response.json()
+}
+
+/** 迁移暂停 / 继续 / 回切 */
+export async function changeMigration(
+  action: 'pause' | 'resume' | 'rollback',
+): Promise<{ ok: boolean; message: string }> {
+  const response = await request('/api/audit/migration', {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  })
   return await response.json()
 }
 

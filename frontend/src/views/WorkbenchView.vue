@@ -46,6 +46,106 @@
         </article>
       </div>
     </div>
+    <!-- 评价报告：审定材料与迁移状态 -->
+    <div v-if="meta.key === 'assessment_report'" class="audit-panel" data-testid="audit-panel">
+      <div class="audit-head">
+        <h3 class="dash-title">审定材料 / 迁移状态</h3>
+        <div class="audit-migration-actions">
+          <span class="audit-badge" :class="auditStatus?.migration.status === '运行中' ? 'ok' : 'warn'">
+            迁移：{{ auditStatus?.migration.status ?? '—' }}
+            <span v-if="auditStatus">（epoch {{ auditStatus.migration.epoch }}）</span>
+          </span>
+          <button class="btn" data-testid="migration-pause" type="button" @click="switchMigration('pause')">暂停迁移</button>
+          <button class="btn" data-testid="migration-resume" type="button" @click="switchMigration('resume')">继续迁移</button>
+          <button class="btn" data-testid="migration-rollback" type="button" @click="switchMigration('rollback')">模拟回切</button>
+        </div>
+      </div>
+      <div v-if="auditStatus" class="audit-summary">
+        <span>材料 {{ auditStatus.materials }}</span>
+        <span>受理中 {{ auditStatus.by_material_status['受理中'] ?? 0 }}</span>
+        <span>已采用 {{ auditStatus.by_material_status['已采用'] ?? 0 }}</span>
+        <span>已归档 {{ auditStatus.by_material_status['已归档'] ?? 0 }}</span>
+        <span>送审 {{ auditStatus.submissions }}</span>
+        <span>回执 {{ auditStatus.receipts }}</span>
+      </div>
+      <p v-if="auditMessage" class="audit-message" role="status">{{ auditMessage }}</p>
+
+      <div v-if="auditDetail" class="audit-detail" data-testid="audit-detail">
+        <header class="audit-detail-head">
+          <strong>{{ auditDetail.report_no }}</strong>
+          <span>{{ auditDetail.fields['报告标题'] }}</span>
+          <span class="audit-badge" :class="auditDetail.auditable ? 'ok' : 'warn'">
+            {{ auditDetail.auditable ? '可审' : '暂不可审' }}
+          </span>
+          <span v-if="auditDetail.adopted_material_id">采用 {{ auditDetail.adopted_material_id }}</span>
+        </header>
+
+        <section class="audit-block">
+          <h4>材料版本</h4>
+          <ul class="audit-list">
+            <li v-for="m in auditDetail.materials" :key="m.material_id" :data-testid="`material-${m.material_id}`">
+              <span class="audit-badge" :class="m.status === '已采用' ? 'ok' : 'warn'">{{ m.status }}</span>
+              <strong>{{ m.material_id }} v{{ m.version }}</strong>
+              <span>{{ m.origin }}</span>
+              <span>出处：{{ m.sources.map((s) => s.label).join('、') || '—' }}</span>
+              <span class="audit-validation">校验：{{ m.validation.valid ? '通过' : '待处理' }}</span>
+            </li>
+          </ul>
+        </section>
+
+        <section class="audit-block" v-if="auditDetail.receipts.length">
+          <h4>审定材料回执</h4>
+          <article v-for="r in auditDetail.receipts" :key="r.receipt_no" class="audit-receipt">
+            <header>
+              <strong>{{ r.receipt_no }}</strong>
+              <span>报告 {{ r.report_no }}</span>
+              <span>材料 {{ r.material_id }} v{{ r.version }}</span>
+              <span v-if="r.archived" class="audit-badge">历史归档</span>
+            </header>
+            <p>
+              实际采用出处：
+              <span v-for="s in r.adopted_sources" :key="`${s.module}-${s.source_id}`" class="audit-source-tag">
+                {{ s.label }}（Shannon {{ s.shannon ?? '—' }}）
+              </span>
+            </p>
+            <p>多样性依据：平均 Shannon {{ r.diversity_basis.average_shannon ?? '—' }} → {{ r.diversity_basis.derived_grade || '—' }}</p>
+            <p>评级交叉验证：{{ r.环境等级 }}；待处理的另一套材料：{{ r.pending_materials.map((m) => `${m.material_id} v${m.version}（${m.status}）`).join('、') || '无' }}</p>
+          </article>
+        </section>
+
+        <section class="audit-block" v-if="auditDetail.submissions.length">
+          <h4>送审记录</h4>
+          <ul class="audit-list">
+            <li v-for="s in auditDetail.submissions" :key="s.submission_ref">
+              <span class="audit-badge" :class="s.qualification.ok ? 'ok' : 'warn'">{{ s.status }}</span>
+              <strong>{{ s.submission_ref }}</strong>
+              <span>{{ s.client }}</span>
+              <span v-if="!s.qualification.ok">{{ s.qualification.reason }}</span>
+              <button
+                v-if="!s.qualification.ok"
+                class="link"
+                :data-testid="`continue-${s.submission_ref}`"
+                type="button"
+                @click="continueAuditSubmission(s.submission_ref)"
+              >
+                继续并判定资格
+              </button>
+            </li>
+          </ul>
+        </section>
+
+        <section class="audit-block" v-if="auditDetail.source_whereabouts.length">
+          <h4>新出处去向</h4>
+          <ul class="audit-list">
+            <li v-for="w in auditDetail.source_whereabouts" :key="`${w.module}-${w.source_id}-${w.material_id}`">
+              <span>{{ w.label }}</span>
+              <span>→ {{ w.material_id }} v{{ w.version }}（{{ w.material_status }}）</span>
+              <span v-if="w.adopted" class="audit-badge ok">已采用</span>
+            </li>
+          </ul>
+        </section>
+      </div>
+    </div>
     <!-- 站点地图面板 -->
     <div v-if="meta.key === 'station_register'" class="station-map-panel">
       <h3 class="dash-title">监测站点分布地图</h3>
@@ -115,6 +215,15 @@
             >
               {{ action }}
             </button>
+            <button
+              v-if="meta.key === 'assessment_report'"
+              class="link"
+              type="button"
+              :data-testid="`audit-${row.id}`"
+              @click="openAudit(row)"
+            >
+              审定材料
+            </button>
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -169,11 +278,18 @@ const {
   stationChains,
   statusSummary,
   extractCrossLinks,
+  auditStatus,
+  auditDetail,
+  auditMessage,
   resetFilters,
   exportRows,
   openCreate,
   submitCreate,
   runAction,
+  openAudit,
+  continueAuditSubmission,
+  switchMigration,
+  reload,
 } = useWorkbench(props.moduleKey)
 </script>
 
@@ -316,4 +432,86 @@ const {
   display: block;
   margin: 1px 0;
 }
+.audit-panel {
+  background: #fbfbf2;
+  border: 1px solid #e6d9a8;
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.audit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.audit-migration-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.audit-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 3px;
+  font-size: 11px;
+  background: #eef1f5;
+  color: #34495e;
+}
+.audit-badge.ok { background: #e8f8f0; color: #27ae60; }
+.audit-badge.warn { background: #fef5e7; color: #e67e22; }
+.audit-summary {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #555;
+  margin: 8px 0;
+}
+.audit-message { font-size: 12px; color: #1a5276; margin: 6px 0; }
+.audit-detail { margin-top: 10px; }
+.audit-detail-head {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 13px;
+  padding: 8px 0;
+  border-bottom: 1px dashed #d9c98a;
+}
+.audit-block { margin-top: 12px; }
+.audit-block h4 { margin: 0 0 6px; font-size: 13px; color: #7a6b2e; }
+.audit-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.audit-list li {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  font-size: 12px;
+  background: #fff;
+  border-left: 3px solid #d9c98a;
+  border-radius: 4px;
+  padding: 6px 8px;
+}
+.audit-receipt {
+  background: #fff;
+  border: 1px solid #e6d9a8;
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.audit-receipt header { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+.audit-receipt p { margin: 4px 0; }
+.audit-source-tag {
+  display: inline-block;
+  background: #e8f4fd;
+  color: #2980b9;
+  padding: 1px 6px;
+  margin: 1px 2px;
+  border-radius: 3px;
+}
+.audit-validation { color: #8a7d3f; }
 </style>

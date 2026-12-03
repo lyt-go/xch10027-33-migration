@@ -8,8 +8,12 @@ import {
   runAction as applyAction,
   loadStationMap,
   loadRedTidePanel,
+  loadAuditStatus,
+  loadReportAudit,
+  continueSubmission as continueAudit,
+  changeMigration as applyMigration,
 } from '@/api/backend-service'
-import type { EntryRow } from '@/data/types'
+import type { AuditReportDetail, AuditStatus, EntryRow } from '@/data/types'
 
 export function useWorkbench(moduleKey: string) {
   const meta = moduleMeta(moduleKey)
@@ -26,6 +30,11 @@ export function useWorkbench(moduleKey: string) {
   const stationMapData = ref<any>(null)
   const redTideData = ref<any>(null)
   const redTideRisk = ref<string>('low')
+
+  // 审定材料流程（仅评价报告模块）
+  const auditStatus = ref<AuditStatus | null>(null)
+  const auditDetail = ref<AuditReportDetail | null>(null)
+  const auditMessage = ref('')
 
   const stats = computed(() => [
     { label: meta.metrics[0], value: total.value },
@@ -127,6 +136,53 @@ export function useWorkbench(moduleKey: string) {
         redTideRisk.value = risk === '高' ? 'high' : risk === '中' ? 'medium' : 'low'
       } catch { /* 面板数据可选加载 */ }
     }
+    if (meta.key === 'assessment_report') {
+      try {
+        auditStatus.value = await loadAuditStatus()
+      } catch { /* 面板数据可选加载 */ }
+    }
+  }
+
+  /** 编制人按报告编号回查审定材料；回执里记录实际采用的出处。 */
+  async function openAudit(row: EntryRow) {
+    auditMessage.value = ''
+    const reportNo = row._report_no || row['报告编号']
+    if (!reportNo) {
+      auditMessage.value = '该报告尚未生成报告编号'
+      return
+    }
+    try {
+      auditDetail.value = await loadReportAudit(reportNo)
+    } catch (error) {
+      auditMessage.value = error instanceof Error ? error.message : '审定材料读取失败'
+    }
+  }
+
+  /** 旧工作台送出后继续原送审；资格判定与回执都落在同一条送审记录上。 */
+  async function continueAuditSubmission(ref: string, materialId?: string) {
+    auditMessage.value = ''
+    try {
+      const result = await continueAudit(ref, materialId)
+      auditMessage.value = result.message
+      await reload()
+      if (auditDetail.value?.report_no) {
+        auditDetail.value = await loadReportAudit(auditDetail.value.report_no)
+      }
+    } catch (error) {
+      auditMessage.value = error instanceof Error ? error.message : '送审处理失败'
+    }
+  }
+
+  async function switchMigration(action: 'pause' | 'resume' | 'rollback') {
+    auditMessage.value = ''
+    try {
+      const result = await applyMigration(action)
+      auditMessage.value = result.message
+      auditStatus.value = await loadAuditStatus()
+      await reload()
+    } catch (error) {
+      auditMessage.value = error instanceof Error ? error.message : '迁移状态切换失败'
+    }
   }
 
   let requestNumber = 0
@@ -165,11 +221,17 @@ export function useWorkbench(moduleKey: string) {
     stationChains,
     statusSummary,
     extractCrossLinks,
+    auditStatus,
+    auditDetail,
+    auditMessage,
     resetFilters,
     exportRows,
     openCreate,
     submitCreate,
     runAction,
+    openAudit,
+    continueAuditSubmission,
+    switchMigration,
     reload,
   }
 }

@@ -16,6 +16,8 @@
 │   └── vite.config.ts        dev server 配置（open: false）
 ├── backend/                  FastAPI（Python） 后端
 │   ├── app/routers/resource.py  通用查询/导出/登记/动作接口
+│   ├── app/routers/audit.py     审定材料流程接口（迁移/材料/送审/回执）
+│   ├── app/services/audit_materials.py  版本化材料与资格判定
 │   ├── app/services/<key>.py    每个模块独立领域逻辑
 │   ├── app/services/base.py     共享服务骨架
 │   └── app/store.py          内存数据仓库与示例数据
@@ -68,6 +70,25 @@ npm run dev
 | 模型模拟 | `model_simulation` | 模拟记录 | 模拟主题、模型类型、输入参数 |
 | 评价报告 | `assessment_report` | 报告档案 | 报告标题、监测周期、评价海域 |
 | 协作单位 | `cooperation_unit` | 协作档案 | 单位名称、协作内容、协作周期 |
+
+## 审定材料（评价报告）
+
+评价报告从通用字段迁移到有版本的**审定材料**，旧工作台送审与 CSV 导出继续兼容：
+
+- 报告仍保存在 `assessment_report`，原报告编号、海域、周期与 CSV 字段不变；
+  报告编号由记录 id 派生（如 `report_rd8`），不写回既有报告。
+- 一份报告可受理多套不同版本的材料，每套材料附监测出处、主要结论与评级；
+  送审时只采用一套完整材料，其余保持“受理中”，作为另一套待处理材料保留。
+- 材料被采用前做交叉验证：出处存在且归属本报告评价海域、多样性依据可回算评级、
+  结论与评级不矛盾。资格结果与材料版本绑定，复投原送审返回同一结果。
+- 审定与发布必须凭“审定材料回执”；回执记录实际采用的出处、平均 Shannon 依据和
+  待处理的另一套材料，编制人可按报告编号反查。
+- 迁移可暂停/继续/回切；回切后复投原送审仍查得到同一次资格结果与新出处去向。
+  迁移时已审定/已发布的存量报告会补一张历史归档回执，原结论与评级原样保留。
+
+接口：`/api/audit/migrate`、`/api/audit/migration`、`/api/audit/reports/{报告编号}`、
+`/api/audit/reports/{报告编号}/materials`、`/api/audit/submissions` 及
+`/api/audit/submissions/{送审}/continue|receipt`。
 
 ## 约定
 
